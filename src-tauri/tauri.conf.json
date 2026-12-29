@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Gala iOS Installer",
+  "version": "1.0.0",
+  "identifier": "org.stsstudio.galaclient.iosinstaller",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Gala iOS Installer",
+        "width": 1040,
+        "height": 780,
+        "minHeight": 540,
+        "minWidth": 640
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": false,
+    "category": "Utility",
+    "publisher": "STS Studio",
+    "copyright": "Copyright (c) 2026 STS Studio. Based on iloader (MIT).",
+    "shortDescription": "1-Click Installer for Gala Client on iPhone and iPad",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

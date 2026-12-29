@@ -1775,7 +1775,7 @@ dependencies = [
 
 [[package]]
 name = "gala-ios-installer"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "futures",

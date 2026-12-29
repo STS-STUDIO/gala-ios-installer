@@ -37,6 +37,52 @@ type OperationFailedUpdate = {
 
 export type OperationUpdate = OperationInfoUpdate | OperationFailedUpdate;
 
+export const installGalaHelperBundleOperation: Operation = {
+  id: "install_gala_helper_bundle",
+  titleKey: "operations.install_gala_helper_bundle_title",
+  successTitleKey: "operations.install_gala_helper_bundle_success_title",
+  successMessageKey: "operations.install_gala_helper_bundle_success_message",
+  steps: [
+    {
+      id: "download_bundle",
+      titleKey: "operations.step_download_helper_bundle",
+    },
+    {
+      id: "install_gala_helper",
+      titleKey: "operations.step_install_gala_helper",
+    },
+    {
+      id: "pair_gala_helper",
+      titleKey: "operations.step_pair_gala_helper",
+    },
+    {
+      id: "install_gala",
+      titleKey: "operations.step_install_gala",
+    },
+  ],
+};
+
+export const installGalaHelperOnlyOperation: Operation = {
+  id: "install_gala_helper_only",
+  titleKey: "operations.install_gala_helper_only_title",
+  successTitleKey: "operations.install_gala_helper_only_success_title",
+  successMessageKey: "operations.install_gala_helper_only_success_message",
+  steps: [
+    {
+      id: "download_gala_helper",
+      titleKey: "operations.step_download_gala_helper",
+    },
+    {
+      id: "install_gala_helper",
+      titleKey: "operations.step_install_gala_helper",
+    },
+    {
+      id: "pair_gala_helper",
+      titleKey: "operations.step_pair_gala_helper",
+    },
+  ],
+};
+
 export const installGalaFullOperation: Operation = {
   id: "install_gala_full",
   titleKey: "operations.install_gala_full_title",

@@ -1,7 +1,7 @@
 # Modified by STS Studio - 2026
 [package]
 name = "gala-ios-installer"
-version = "1.0.0"
+version = "2.0.0"
 description = "Official desktop installer for Gala Client on iPhone and iPad by STS Studio"
 authors = ["STS Studio", "nab138"]
 license = "MIT"

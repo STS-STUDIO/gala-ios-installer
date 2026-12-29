@@ -11,7 +11,7 @@ use crate::{
     device::{DeviceInfoMutex, get_provider_from_connection, get_usbmuxd},
     error::AppError,
     operation::Operation,
-    pairing::{get_sidestore_info, get_stikdebug_info, place_file},
+    pairing::{get_gala_helper_info, get_sidestore_info, get_stikdebug_info, place_file},
     sideload::{
         SideloaderMutex, download_cached, http_client, selected_device_snapshot,
         sideload_with_device,
@@ -20,6 +20,10 @@ use crate::{
 
 pub const GALA_LATEST_IOS_URL: &str = "https://galaclient.com/download/latest-ios.json";
 pub const GALA_DEFAULT_IPA_URL: &str = "https://galaclient.com/download/Gala-Client-iOS.ipa";
+pub const GALA_HELPER_LATEST_URL: &str =
+    "https://galaclient.com/download/latest-gala-helper-ios.json";
+pub const GALA_HELPER_DEFAULT_IPA_URL: &str =
+    "https://galaclient.com/download/Gala-Helper-iOS.ipa";
 pub const SIDESTORE_LATEST_IPA_URL: &str =
     "https://github.com/SideStore/SideStore/releases/latest/download/SideStore.ipa";
 pub const STIKDEBUG_RELEASES_API: &str =
@@ -74,7 +78,7 @@ fn cache_dir(handle: &AppHandle) -> Result<PathBuf, AppError> {
     Ok(base.join("ipa-cache"))
 }
 
-pub fn parse_gala_release_json(body: &str) -> GalaReleaseInfo {
+pub fn parse_release_json_with_default(body: &str, default_url: &str) -> GalaReleaseInfo {
     if let Ok(v) = serde_json::from_str::<Value>(body) {
         let version = v
             .get("version")
@@ -84,6 +88,7 @@ pub fn parse_gala_release_json(body: &str) -> GalaReleaseInfo {
             .to_string();
         let build_number = v
             .get("buildNumber")
+            .or_else(|| v.get("versionCode"))
             .or_else(|| v.get("build"))
             .and_then(|b| {
                 b.as_str()
@@ -95,7 +100,7 @@ pub fn parse_gala_release_json(body: &str) -> GalaReleaseInfo {
             .or_else(|| v.get("url"))
             .and_then(Value::as_str)
             .filter(|s| s.starts_with("https://"))
-            .unwrap_or(GALA_DEFAULT_IPA_URL)
+            .unwrap_or(default_url)
             .to_string();
         let size_bytes = v
             .get("sizeBytes")
@@ -115,10 +120,18 @@ pub fn parse_gala_release_json(body: &str) -> GalaReleaseInfo {
     GalaReleaseInfo {
         version: "latest".to_string(),
         build_number: None,
-        download_url: GALA_DEFAULT_IPA_URL.to_string(),
+        download_url: default_url.to_string(),
         size_bytes: None,
         sha256: None,
     }
+}
+
+pub fn parse_gala_release_json(body: &str) -> GalaReleaseInfo {
+    parse_release_json_with_default(body, GALA_DEFAULT_IPA_URL)
+}
+
+pub fn parse_gala_helper_release_json(body: &str) -> GalaReleaseInfo {
+    parse_release_json_with_default(body, GALA_HELPER_DEFAULT_IPA_URL)
 }
 
 pub fn parse_stikdebug_ipa_url(body: &str) -> (String, String) {
@@ -307,9 +320,184 @@ async fn prepare_sidestore_ipa(handle: &AppHandle) -> Result<PathBuf, AppError> 
     Ok(dest)
 }
 
+async fn resolve_gala_helper_release() -> GalaReleaseInfo {
+    let Ok(client) = http_client() else {
+        return parse_gala_helper_release_json("");
+    };
+    match client.get(GALA_HELPER_LATEST_URL).send().await {
+        Ok(resp) if resp.status().is_success() => match resp.text().await {
+            Ok(body) => parse_gala_helper_release_json(&body),
+            Err(_) => parse_gala_helper_release_json(""),
+        },
+        _ => parse_gala_helper_release_json(""),
+    }
+}
+
+async fn prepare_gala_helper_ipa(
+    handle: &AppHandle,
+    local_helper_ipa: Option<String>,
+) -> Result<PathBuf, AppError> {
+    if let Some(local_path) = local_helper_ipa.filter(|s| !s.trim().is_empty()) {
+        let p = PathBuf::from(local_path);
+        if p.is_file() {
+            return Ok(p);
+        }
+        return Err(AppError::Filesystem(
+            "Selected local Gala Helper IPA not found".into(),
+            p.to_string_lossy().to_string(),
+        ));
+    }
+
+    let release = resolve_gala_helper_release().await;
+    let ver_token = sanitize_filename_token(&release.version);
+    let build_token = release
+        .build_number
+        .as_deref()
+        .map(sanitize_filename_token)
+        .unwrap_or_else(|| "main".to_string());
+    let dest = cache_dir(handle)?.join(format!("Gala-Helper-iOS-{ver_token}-{build_token}.ipa"));
+    let use_cache = release.version != "latest";
+    download_cached(&release.download_url, &dest, use_cache).await?;
+    Ok(dest)
+}
+
 #[tauri::command]
 pub async fn fetch_gala_release_info() -> Result<GalaReleaseInfo, AppError> {
     Ok(resolve_gala_release().await)
+}
+
+#[tauri::command]
+pub async fn fetch_gala_helper_release_info() -> Result<GalaReleaseInfo, AppError> {
+    Ok(resolve_gala_helper_release().await)
+}
+
+/// Default 1-Click Setup (v2.0): Gala Helper + Auto-Inject Pairing File + Gala Client.
+/// Uses only 2 signed apps (leaving 1 free Apple ID slot spare) with zero third-party sideloaders.
+#[tauri::command]
+pub async fn install_gala_helper_bundle_operation(
+    handle: AppHandle,
+    window: Window,
+    device_state: State<'_, DeviceInfoMutex>,
+    sideloader_state: State<'_, SideloaderMutex>,
+    local_helper_ipa: Option<String>,
+    local_gala_ipa: Option<String>,
+) -> Result<(), AppError> {
+    let op = Operation::new("install_gala_helper_bundle".to_string(), &window);
+    op.start("download_bundle")?;
+
+    let device = op.fail_if_err("download_bundle", selected_device_snapshot(&device_state))?;
+    let helper_path = op.fail_if_err(
+        "download_bundle",
+        prepare_gala_helper_ipa(&handle, local_helper_ipa).await,
+    )?;
+    let gala_path = op.fail_if_err(
+        "download_bundle",
+        prepare_gala_ipa(&handle, local_gala_ipa).await,
+    )?;
+
+    op.move_on("download_bundle", "install_gala_helper")?;
+    op.fail_if_err(
+        "install_gala_helper",
+        sideload_with_device(
+            &device,
+            &sideloader_state,
+            helper_path.to_string_lossy().to_string(),
+        )
+        .await,
+    )?;
+
+    op.move_on("install_gala_helper", "pair_gala_helper")?;
+    let helper_info = op.fail_if_err("pair_gala_helper", get_gala_helper_info(&device.info).await)?;
+    if let Some(info) = helper_info {
+        let mut usbmuxd = op.fail_if_err("pair_gala_helper", get_usbmuxd().await)?;
+        let provider = op.fail_if_err(
+            "pair_gala_helper",
+            get_provider_from_connection(&device.info, &mut usbmuxd).await,
+        )?;
+        op.fail_if_err(
+            "pair_gala_helper",
+            place_file(device.pairing.clone(), &provider, info.bundle_id, info.path).await,
+        )?;
+    } else {
+        return op.fail(
+            "pair_gala_helper",
+            AppError::HouseArrest(
+                "Gala Helper not detected after install".into(),
+                "Unlock your iPhone and open Manage Pairing File to place pairingFile.plist into Gala Helper."
+                    .into(),
+            ),
+        );
+    }
+
+    op.move_on("pair_gala_helper", "install_gala")?;
+    op.fail_if_err(
+        "install_gala",
+        sideload_with_device(
+            &device,
+            &sideloader_state,
+            gala_path.to_string_lossy().to_string(),
+        )
+        .await,
+    )?;
+
+    op.complete("install_gala")?;
+    Ok(())
+}
+
+/// 1-Click Install/Update Gala Helper + Auto-Inject Pairing File.
+#[tauri::command]
+pub async fn install_gala_helper_only_operation(
+    handle: AppHandle,
+    window: Window,
+    device_state: State<'_, DeviceInfoMutex>,
+    sideloader_state: State<'_, SideloaderMutex>,
+    local_helper_ipa: Option<String>,
+) -> Result<(), AppError> {
+    let op = Operation::new("install_gala_helper_only".to_string(), &window);
+    op.start("download_gala_helper")?;
+
+    let device = op.fail_if_err("download_gala_helper", selected_device_snapshot(&device_state))?;
+    let helper_path = op.fail_if_err(
+        "download_gala_helper",
+        prepare_gala_helper_ipa(&handle, local_helper_ipa).await,
+    )?;
+
+    op.move_on("download_gala_helper", "install_gala_helper")?;
+    op.fail_if_err(
+        "install_gala_helper",
+        sideload_with_device(
+            &device,
+            &sideloader_state,
+            helper_path.to_string_lossy().to_string(),
+        )
+        .await,
+    )?;
+
+    op.move_on("install_gala_helper", "pair_gala_helper")?;
+    let helper_info = op.fail_if_err("pair_gala_helper", get_gala_helper_info(&device.info).await)?;
+    if let Some(info) = helper_info {
+        let mut usbmuxd = op.fail_if_err("pair_gala_helper", get_usbmuxd().await)?;
+        let provider = op.fail_if_err(
+            "pair_gala_helper",
+            get_provider_from_connection(&device.info, &mut usbmuxd).await,
+        )?;
+        op.fail_if_err(
+            "pair_gala_helper",
+            place_file(device.pairing.clone(), &provider, info.bundle_id, info.path).await,
+        )?;
+    } else {
+        return op.fail(
+            "pair_gala_helper",
+            AppError::HouseArrest(
+                "Gala Helper not detected after install".into(),
+                "Unlock your iPhone and open Manage Pairing File to place pairingFile.plist into Gala Helper."
+                    .into(),
+            ),
+        );
+    }
+
+    op.complete("pair_gala_helper")?;
+    Ok(())
 }
 
 /// 1-Click Full Setup: SideStore + StikDebug + Gala Client + auto-placed pairing files.
@@ -799,6 +987,26 @@ mod tests {
         let fallback = parse_gala_release_json("{}");
         assert_eq!(fallback.version, "latest");
         assert_eq!(fallback.download_url, GALA_DEFAULT_IPA_URL);
+    }
+
+    #[test]
+    fn parses_gala_helper_latest_ios_json_with_fallback() {
+        let sample = r#"{
+            "version": "1.0.0",
+            "versionCode": 1,
+            "url": "https://galaclient.com/download/Gala-Helper-iOS.ipa",
+            "size": 7946490,
+            "sha256": "92840791"
+        }"#;
+        let info = parse_gala_helper_release_json(sample);
+        assert_eq!(info.version, "1.0.0");
+        assert_eq!(info.build_number.as_deref(), Some("1"));
+        assert_eq!(info.download_url, GALA_HELPER_DEFAULT_IPA_URL);
+        assert_eq!(info.size_bytes, Some(7946490));
+
+        let fallback = parse_gala_helper_release_json("{}");
+        assert_eq!(fallback.version, "latest");
+        assert_eq!(fallback.download_url, GALA_HELPER_DEFAULT_IPA_URL);
     }
 
     #[test]

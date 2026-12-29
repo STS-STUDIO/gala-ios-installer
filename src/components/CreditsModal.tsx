@@ -69,8 +69,21 @@ export const CreditsModal = ({ version }: { version: string }) => {
         </div>
         <div className="credit-row">
           <div>
+            <strong>Gala Helper for iOS</strong>
+            <span>GNU AGPL-3.0 — STS Studio (1-Tap TXM JIT &amp; Wireless Refresh)</span>
+          </div>
+          <button
+            type="button"
+            className="ghost-chip"
+            onClick={() => openUrl("https://galaclient.com/ios")}
+          >
+            Website
+          </button>
+        </div>
+        <div className="credit-row">
+          <div>
             <strong>Gala Client for iOS</strong>
-            <span>STS Studio — Official iOS Hub</span>
+            <span>GNU GPL-3.0 — STS Studio Official iOS Hub</span>
           </div>
           <button
             type="button"

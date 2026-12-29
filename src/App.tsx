@@ -7,6 +7,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  installGalaHelperBundleOperation,
+  installGalaHelperOnlyOperation,
   installGalaFullOperation,
   installGalaQuickOperation,
   installGalaOnlyOperation,
@@ -44,6 +46,7 @@ type GalaReleaseInfo = {
 };
 
 type DeviceSetupStatus = {
+  galaHelperInstalled: boolean;
   sidestoreInstalled: boolean;
   stikdebugInstalled: boolean;
   galaInstalled: boolean;
@@ -68,12 +71,15 @@ function App() {
   );
   const [checkingStatus, setCheckingStatus] = useState<boolean>(false);
   const [releaseInfo, setReleaseInfo] = useState<GalaReleaseInfo | null>(null);
+  const [helperReleaseInfo, setHelperReleaseInfo] =
+    useState<GalaReleaseInfo | null>(null);
   const [localGalaIpa, setLocalGalaIpa] = useState<string | null>(null);
+  const [localHelperIpa, setLocalHelperIpa] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [openModal, setOpenModal] = useState<
     null | "certificates" | "appids" | "pairing" | "guide" | "credits"
   >(null);
-  const [version, setVersion] = useState<string>("1.0.0");
+  const [version, setVersion] = useState<string>("2.0.0");
 
   const refreshDevicesRef = useRef<(() => void) | null>(null);
   const [noKeyringAvailable, setNoKeyringAvailable] = useState<boolean>(false);
@@ -113,6 +119,9 @@ function App() {
       .catch(() => {});
     invoke<GalaReleaseInfo>("fetch_gala_release_info")
       .then((info) => setReleaseInfo(info))
+      .catch(() => {});
+    invoke<GalaReleaseInfo>("fetch_gala_helper_release_info")
+      .then((info) => setHelperReleaseInfo(info))
       .catch(() => {});
     checkForUpdates();
   }, [checkKeyring]);
@@ -256,8 +265,17 @@ function App() {
       : `v${releaseInfo.version}${releaseInfo.buildNumber ? ` (${releaseInfo.buildNumber})` : ""}`
     : "Main Release";
 
+  const helperReleaseLabel = helperReleaseInfo
+    ? helperReleaseInfo.version === "latest"
+      ? "Gala Helper"
+      : `Helper v${helperReleaseInfo.version}`
+    : "Gala Helper v1.0.0";
+
   const localIpaFilename = localGalaIpa
     ? localGalaIpa.split(/[\\/]/).pop()
+    : null;
+  const localHelperFilename = localHelperIpa
+    ? localHelperIpa.split(/[\\/]/).pop()
     : null;
 
   return (
@@ -424,6 +442,17 @@ function App() {
                         <span
                           className={
                             "status-chip " +
+                            (deviceStatus.galaHelperInstalled ? "ok" : "muted")
+                          }
+                        >
+                          Gala Helper:{" "}
+                          {deviceStatus.galaHelperInstalled
+                            ? t("gala.status_installed")
+                            : t("gala.status_not_installed")}
+                        </span>
+                        <span
+                          className={
+                            "status-chip " +
                             (deviceStatus.galaInstalled ? "ok" : "muted")
                           }
                         >
@@ -432,28 +461,16 @@ function App() {
                             ? t("gala.status_installed")
                             : t("gala.status_not_installed")}
                         </span>
-                        <span
-                          className={
-                            "status-chip " +
-                            (deviceStatus.stikdebugInstalled ? "ok" : "muted")
-                          }
-                        >
-                          StikDebug:{" "}
-                          {deviceStatus.stikdebugInstalled
-                            ? t("gala.status_installed")
-                            : t("gala.status_not_installed")}
-                        </span>
-                        <span
-                          className={
-                            "status-chip " +
-                            (deviceStatus.sidestoreInstalled ? "ok" : "muted")
-                          }
-                        >
-                          SideStore:{" "}
-                          {deviceStatus.sidestoreInstalled
-                            ? t("gala.status_installed")
-                            : t("gala.status_not_installed")}
-                        </span>
+                        {deviceStatus.stikdebugInstalled && (
+                          <span className="status-chip ok">
+                            StikDebug: {t("gala.status_installed")}
+                          </span>
+                        )}
+                        {deviceStatus.sidestoreInstalled && (
+                          <span className="status-chip ok">
+                            SideStore: {t("gala.status_installed")}
+                          </span>
+                        )}
                       </>
                     )
                   )}
@@ -475,21 +492,37 @@ function App() {
                 <span className="pill-badge primary">
                   {t("gala.hero_badge")}
                 </span>
-                <span className="pill-badge subtle">{galaReleaseLabel}</span>
+                <span className="pill-badge subtle">
+                  {helperReleaseLabel} + {galaReleaseLabel}
+                </span>
               </div>
               <h2 className="hero-title">{t("gala.hero_title")}</h2>
               <p className="hero-desc">{t("gala.hero_desc")}</p>
 
-              {localIpaFilename && (
+              {(localHelperFilename || localIpaFilename) && (
                 <div className="local-ipa-banner">
                   <span>
-                    {t("gala.local_override_label")}{" "}
-                    <strong>{localIpaFilename}</strong>
+                    {localHelperFilename && (
+                      <>
+                        {t("gala.local_helper_override_label")}{" "}
+                        <strong>{localHelperFilename}</strong>
+                        {localIpaFilename ? " · " : ""}
+                      </>
+                    )}
+                    {localIpaFilename && (
+                      <>
+                        {t("gala.local_override_label")}{" "}
+                        <strong>{localIpaFilename}</strong>
+                      </>
+                    )}
                   </span>
                   <button
                     type="button"
                     className="ghost-chip"
-                    onClick={() => setLocalGalaIpa(null)}
+                    onClick={() => {
+                      setLocalHelperIpa(null);
+                      setLocalGalaIpa(null);
+                    }}
                   >
                     {t("gala.clear_local_gala_ipa")}
                   </button>
@@ -503,9 +536,12 @@ function App() {
                   onClick={() => {
                     if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
                     startOperation(
-                      installGalaFullOperation,
-                      { localGalaIpa: localGalaIpa ?? null },
-                      "full_setup",
+                      installGalaHelperBundleOperation,
+                      {
+                        localHelperIpa: localHelperIpa ?? null,
+                        localGalaIpa: localGalaIpa ?? null,
+                      },
+                      "gala_helper_bundle",
                     )
                       .then(() => setOpenModal("guide"))
                       .catch((e) => {
@@ -528,12 +564,32 @@ function App() {
                     if (typeof picked === "string") {
                       setLocalGalaIpa(picked);
                       toast.success(
-                        `Selected local IPA: ${picked.split(/[\\/]/).pop()}`,
+                        `Selected local Gala Client IPA: ${picked.split(/[\\/]/).pop()}`,
                       );
                     }
                   }}
                 >
                   {t("gala.pick_local_gala_ipa")}
+                </button>
+                <button
+                  type="button"
+                  className="hero-secondary-btn"
+                  onClick={async () => {
+                    const picked = await openFileDialog({
+                      multiple: false,
+                      filters: [
+                        { name: t("app.ipa_files"), extensions: ["ipa"] },
+                      ],
+                    });
+                    if (typeof picked === "string") {
+                      setLocalHelperIpa(picked);
+                      toast.success(
+                        `Selected local Gala Helper IPA: ${picked.split(/[\\/]/).pop()}`,
+                      );
+                    }
+                  }}
+                >
+                  {t("gala.pick_local_helper_ipa")}
                 </button>
               </div>
 
@@ -544,16 +600,16 @@ function App() {
                   onClick={() => {
                     if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
                     startOperation(
-                      installGalaQuickOperation,
-                      { localGalaIpa: localGalaIpa ?? null },
-                      "quick_setup",
+                      installGalaHelperOnlyOperation,
+                      { localHelperIpa: localHelperIpa ?? null },
+                      "gala_helper_only",
                     )
                       .then(() => setOpenModal("guide"))
                       .catch((e) => console.error(e?.message ?? e));
                   }}
                 >
-                  <strong>{t("gala.quick_setup_title")}</strong>
-                  <span>{t("gala.quick_setup_desc")}</span>
+                  <strong>{t("gala.helper_only_title")}</strong>
+                  <span>{t("gala.helper_only_desc")}</span>
                 </button>
 
                 <button
@@ -572,22 +628,6 @@ function App() {
                 >
                   <strong>{t("gala.gala_only_title")}</strong>
                   <span>{t("gala.gala_only_desc")}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="quick-card"
-                  onClick={() => {
-                    if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
-                    startOperation(
-                      installStikDebugOperation,
-                      {},
-                      "stikdebug_only",
-                    ).catch((e) => console.error(e?.message ?? e));
-                  }}
-                >
-                  <strong>{t("gala.stikdebug_only_title")}</strong>
-                  <span>{t("gala.stikdebug_only_desc")}</span>
                 </button>
 
                 <button
@@ -639,6 +679,63 @@ function App() {
             {showAdvanced && (
               <div className="advanced-drawer">
                 <GlassCard className="panel">
+                  <p className="section-label" style={{ marginBottom: "0.75rem" }}>
+                    {t("gala.advanced_legacy_label")}
+                  </p>
+                  <div className="quick-cards-grid" style={{ marginBottom: "0.85rem" }}>
+                    <button
+                      type="button"
+                      className="quick-card"
+                      onClick={() => {
+                        if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
+                        startOperation(
+                          installGalaFullOperation,
+                          { localGalaIpa: localGalaIpa ?? null },
+                          "legacy_sidestore_stikdebug_bundle",
+                        )
+                          .then(() => setOpenModal("guide"))
+                          .catch((e) => console.error(e?.message ?? e));
+                      }}
+                    >
+                      <strong>{t("gala.legacy_full_title")}</strong>
+                      <span>{t("gala.legacy_full_desc")}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="quick-card"
+                      onClick={() => {
+                        if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
+                        startOperation(
+                          installGalaQuickOperation,
+                          { localGalaIpa: localGalaIpa ?? null },
+                          "quick_setup",
+                        )
+                          .then(() => setOpenModal("guide"))
+                          .catch((e) => console.error(e?.message ?? e));
+                      }}
+                    >
+                      <strong>{t("gala.quick_setup_title")}</strong>
+                      <span>{t("gala.quick_setup_desc")}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="quick-card"
+                      onClick={() => {
+                        if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
+                        startOperation(
+                          installStikDebugOperation,
+                          {},
+                          "stikdebug_only",
+                        ).catch((e) => console.error(e?.message ?? e));
+                      }}
+                    >
+                      <strong>{t("gala.stikdebug_only_title")}</strong>
+                      <span>{t("gala.stikdebug_only_desc")}</span>
+                    </button>
+                  </div>
+
                   <p className="section-label" style={{ marginBottom: "0.75rem" }}>
                     {t("gala.advanced_sidestore_label")}
                   </p>

@@ -38,6 +38,10 @@ static PAIRING_STORAGE: OnceLock<Mutex<PairingStorageEntry>> = OnceLock::new();
 
 const PAIRING_APPS: &[(&str, &str)] = &[
     (
+        "Gala Helper",
+        "pairingFile.plist;ALTPairingFile.mobiledevicepairing",
+    ),
+    (
         "SideStore",
         "ALTPairingFile.mobiledevicepairing;PairingFile_RemoteRP.plist;PairingFile_Lockdown.plist",
     ),
@@ -509,9 +513,14 @@ pub async fn installed_pairing_apps(
             continue;
         };
 
-        if PAIRING_APPS.iter().any(|(name, _)| name == &n) {
-            if bundle_id.to_lowercase().contains("com.stik.stikdebug")
-                || (n == "StikDebug" && bundle_id.to_lowercase().contains("stikdebug"))
+        let bundle_lower = bundle_id.to_lowercase();
+        if !bundle_lower.contains("liveactivity")
+            && (n == "Gala Helper" || bundle_lower.contains("org.stsstudio.galahelper"))
+        {
+            installed.insert("Gala Helper".to_string(), bundle_id);
+        } else if PAIRING_APPS.iter().any(|(name, _)| name == &n) {
+            if bundle_lower.contains("com.stik.stikdebug")
+                || (n == "StikDebug" && bundle_lower.contains("stikdebug"))
             {
                 installed.insert(format!("{} (Sideloaded)", n), bundle_id);
             } else {
@@ -536,6 +545,7 @@ pub async fn installed_pairing_apps(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSetupStatus {
+    pub gala_helper_installed: bool,
     pub sidestore_installed: bool,
     pub stikdebug_installed: bool,
     pub gala_installed: bool,
@@ -571,6 +581,7 @@ pub async fn get_device_setup_status(
             AppError::DeviceComsWithMessage("Failed to get installed apps".into(), e.to_string())
         })?;
 
+    let mut gala_helper_installed = false;
     let mut sidestore_installed = false;
     let mut stikdebug_installed = false;
     let mut gala_installed = false;
@@ -585,25 +596,87 @@ pub async fn get_device_setup_status(
             })
             .unwrap_or("");
         let bundle_lower = bundle_id.to_lowercase();
+        let name_lower = name.to_lowercase();
 
+        if !bundle_lower.contains("liveactivity")
+            && (name_lower.contains("gala helper")
+                || bundle_lower.contains("org.stsstudio.galahelper"))
+        {
+            gala_helper_installed = true;
+        }
         if name == "SideStore" || bundle_lower.contains("sidestore") {
             sidestore_installed = true;
         }
         if name == "StikDebug" || bundle_lower.contains("stikdebug") {
             stikdebug_installed = true;
         }
-        if name.to_lowercase().contains("gala client")
-            || bundle_lower.contains("org.stsstudio.galaclient")
+        if !bundle_lower.contains("liveactivity")
+            && (name_lower.contains("gala client")
+                || bundle_lower.contains("org.stsstudio.galaclient"))
         {
             gala_installed = true;
         }
     }
 
     Ok(DeviceSetupStatus {
+        gala_helper_installed,
         sidestore_installed,
         stikdebug_installed,
         gala_installed,
     })
+}
+
+pub async fn get_gala_helper_info(
+    device: &DeviceInfo,
+) -> Result<Option<PairingAppInfo>, AppError> {
+    let provider = get_provider(device).await?;
+    let mut installation_proxy =
+        InstallationProxyClient::connect(&provider)
+            .await
+            .map_err(|e| {
+                AppError::DeviceComsWithMessage(
+                    "Failed to connect to installation proxy".into(),
+                    e.to_string(),
+                )
+            })?;
+
+    let installed_apps = installation_proxy
+        .get_apps(Some("User"), None)
+        .await
+        .map_err(|e| {
+            AppError::DeviceComsWithMessage("Failed to get installed apps".into(), e.to_string())
+        })?;
+
+    for (bundle_id, app) in installed_apps {
+        let bundle_lower = bundle_id.to_lowercase();
+        if bundle_lower.contains("liveactivity") {
+            continue;
+        }
+        let name = app
+            .as_dictionary()
+            .and_then(|x| {
+                x.get("CFBundleDisplayName")
+                    .or_else(|| x.get("CFBundleName"))
+                    .and_then(|x| x.as_string())
+            })
+            .unwrap_or("");
+
+        if name.to_lowercase().contains("gala helper")
+            || bundle_lower.contains("org.stsstudio.galahelper")
+        {
+            return Ok(Some(PairingAppInfo {
+                name: if name.is_empty() {
+                    "Gala Helper".to_string()
+                } else {
+                    name.to_string()
+                },
+                bundle_id,
+                path: "pairingFile.plist;ALTPairingFile.mobiledevicepairing".to_string(),
+            }));
+        }
+    }
+
+    Ok(None)
 }
 
 pub async fn get_stikdebug_info(

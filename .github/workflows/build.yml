@@ -58,7 +58,8 @@ jobs:
       - name: Run Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
-      - name: Build Tauri bundle
+      - name: Build Tauri bundle (Windows & Linux)
+        if: matrix.platform != 'macos-latest'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,6 +67,32 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         with:
           args: ${{ matrix.args }}
+
+      - name: Build, ad-hoc seal, and verify macOS DMG
+        if: matrix.platform == 'macos-latest'
+        run: |
+          set -euo pipefail
+          npx tauri build --target "${{ matrix.rust_target }}" --bundles app
+          APP_PATH="src-tauri/target/${{ matrix.rust_target }}/release/bundle/macos/Gala iOS Installer.app"
+          xattr -cr "$APP_PATH"
+          codesign --force --deep --sign - --identifier org.stsstudio.gala-ios-installer "$APP_PATH"
+          codesign --verify --deep --strict --verbose=4 "$APP_PATH"
+          DMG_DIR="src-tauri/target/${{ matrix.rust_target }}/release/bundle/dmg"
+          mkdir -p "$DMG_DIR"
+          STAGE=$(mktemp -d)
+          cp -R "$APP_PATH" "$STAGE/"
+          ln -s /Applications "$STAGE/Applications"
+          xattr -cr "$STAGE"
+          VERSION=$(node -p "require('./package.json').version")
+          OUT_DMG="$DMG_DIR/Gala-iOS-Installer-${VERSION}-${{ matrix.name }}.dmg"
+          rm -f "$OUT_DMG"
+          hdiutil create -volname "Gala iOS Installer" -srcfolder "$STAGE" -ov -format UDZO "$OUT_DMG"
+          rm -rf "$STAGE"
+          MNT=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$OUT_DMG" >/dev/null
+          codesign --verify --deep --strict --verbose=2 "$MNT/Gala iOS Installer.app"
+          hdiutil detach "$MNT" >/dev/null
+          rmdir "$MNT"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

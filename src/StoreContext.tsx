@@ -1,3 +1,4 @@
+// Modified by STS Studio - 2026
 import React, {
   createContext,
   useContext,
@@ -29,16 +30,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     const initializeStore = async () => {
-      const storeInstance = await load("preferences.json");
-      setStore(storeInstance);
+      try {
+        const storeInstance = await load("preferences.json");
+        setStore(storeInstance);
 
-      const keys = await storeInstance.keys();
-      const values: { [key: string]: any } = {};
-      for (const key of keys) {
-        values[key] = await storeInstance.get(key);
+        const keys = await storeInstance.keys();
+        const values: { [key: string]: any } = {};
+        for (const key of keys) {
+          values[key] = await storeInstance.get(key);
+        }
+        setStoreValues(values);
+      } catch (e) {
+        console.warn("Store unavailable, falling back to in-memory preferences:", e);
+      } finally {
+        setStoreInitialized(true);
       }
-      setStoreValues(values);
-      setStoreInitialized(true);
     };
 
     initializeStore();
@@ -46,25 +52,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const setStoreValue = useCallback(
     async (key: string, value: any) => {
-      if (!store) return;
-
       setStoreValues((prevValues) => {
         const newValues = { ...prevValues, [key]: value };
         return newValues;
       });
 
-      await store.set(key, value);
-      await store.save();
+      if (!store) return;
+      try {
+        await store.set(key, value);
+        await store.save();
+      } catch (e) {
+        console.warn("Failed to persist preference:", e);
+      }
     },
     [store]
   );
 
   const contextValue = useMemo(
     () => ({ storeValues, setStoreValue, store, storeInitialized }),
-    [storeValues, setStoreValue, store]
+    [storeValues, setStoreValue, store, storeInitialized]
   );
 
-  if (!store || !storeInitialized) {
+  if (!storeInitialized) {
     return null;
   }
 

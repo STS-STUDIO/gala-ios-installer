@@ -22,6 +22,7 @@ use keyring::Entry;
 use rootcause::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Listener, State, Window};
 use tauri_plugin_store::StoreExt;
@@ -161,29 +162,49 @@ pub fn reset_anisette_state(
 
 async fn login(
     app: &AppHandle,
-    window: Window,
+    _window: Window,
     email: &str,
     password: &str,
     anisette_server: String,
 ) -> Result<Sideloader<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox>, AppError> {
     let tfa_closure = {
-        let window_clone = window.clone();
+        let app_clone = app.clone();
         move |params: TwoFactorCallbackParams| {
-            let window_clone = window_clone.clone();
+            let app_clone = app_clone.clone();
 
             async move {
-                window_clone
-                    .emit("2fa-required", params)
-                    .context("Failed to emit 2fa-required event")?;
+                let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+                let tx_slot = Arc::new(Mutex::new(Some(tx)));
+                let tx_slot_cb = Arc::clone(&tx_slot);
 
-                let (tx, rx) = std::sync::mpsc::channel::<String>();
-                let handler_id = window_clone.listen("2fa-recieved", move |event| {
-                    let code = event.payload();
-                    let _ = tx.send(code.to_string());
+                // Register listener BEFORE emitting so frontend responses can never race.
+                let handler_id = app_clone.listen("2fa-recieved", move |event| {
+                    if let Ok(mut guard) = tx_slot_cb.lock()
+                        && let Some(sender) = guard.take()
+                    {
+                        let _ = sender.send(event.payload().to_string());
+                    }
                 });
 
-                let result = rx.recv_timeout(Duration::from_secs(120))?;
-                window_clone.unlisten(handler_id);
+                if let Err(e) = app_clone.emit("2fa-required", params) {
+                    app_clone.unlisten(handler_id);
+                    return Err(
+                        report!(format!("Failed to emit 2fa-required event: {e}")).into_dynamic(),
+                    );
+                }
+
+                let wait_result = tokio::time::timeout(Duration::from_secs(180), rx).await;
+                app_clone.unlisten(handler_id);
+
+                let result = match wait_result {
+                    Ok(Ok(val)) => val,
+                    Ok(Err(_)) => return Err(report!("2FA verification prompt was closed").into_dynamic()),
+                    Err(_) => {
+                        return Err(
+                            report!("Timed out waiting for Apple 2FA verification code").into_dynamic(),
+                        );
+                    }
+                };
 
                 let code = result.trim_matches('"').to_string();
                 Ok(TwoFactorCallbackResponse::SubmitCode(code))
@@ -221,9 +242,10 @@ async fn login(
 
     debug!("Created developer session");
 
+    let app_for_certs = app.clone();
     let max_certs_callback: MaxCertsCallbackBox =
         Box::new(move |certs: Vec<DevelopmentCertificate>| {
-            let window_clone = window.clone();
+            let app_clone = app_for_certs.clone();
             Box::pin(async move {
                 let cert_infos: Vec<CertificateInfo> = certs
                     .iter()
@@ -235,18 +257,49 @@ async fn login(
                         machine_id: cert.machine_id.clone(),
                     })
                     .collect();
-                window_clone.emit("max-certs-reached", cert_infos)?;
 
-                let (tx, rx) = std::sync::mpsc::channel::<Option<Vec<String>>>();
-                let handler_id = window_clone.listen("max-certs-response", move |event| {
-                    let certs = event.payload();
-                    let certs = serde_json::from_str::<Option<Vec<String>>>(certs).unwrap_or(None);
-                    let _ = tx.send(certs);
+                let (tx, rx) = tokio::sync::oneshot::channel::<Option<Vec<String>>>();
+                let tx_slot = Arc::new(Mutex::new(Some(tx)));
+                let tx_slot_cb = Arc::clone(&tx_slot);
+
+                // Register listener BEFORE emitting so clicks are never missed and never block Tokio.
+                let handler_id = app_clone.listen("max-certs-response", move |event| {
+                    let parsed =
+                        serde_json::from_str::<Option<Vec<String>>>(event.payload()).unwrap_or(None);
+                    if let Ok(mut guard) = tx_slot_cb.lock()
+                        && let Some(sender) = guard.take()
+                    {
+                        let _ = sender.send(parsed);
+                    }
                 });
 
-                let result = rx.recv_timeout(Duration::from_secs(300));
-                window_clone.unlisten(handler_id);
-                Ok(result?)
+                if let Err(e) = app_clone.emit("max-certs-reached", cert_infos) {
+                    app_clone.unlisten(handler_id);
+                    return Err(
+                        report!(format!("Failed to emit max-certs-reached event: {e}"))
+                            .into_dynamic(),
+                    );
+                }
+
+                let wait_result = tokio::time::timeout(Duration::from_secs(300), rx).await;
+                app_clone.unlisten(handler_id);
+
+                let chosen = match wait_result {
+                    Ok(Ok(val)) => val,
+                    Ok(Err(_)) => {
+                        return Err(report!("Certificate selection prompt was closed").into_dynamic());
+                    }
+                    Err(_) => {
+                        return Err(
+                            report!(
+                                "Timed out waiting for certificate revoke confirmation. Click Continue on the Apple Certificates popup or revoke an old certificate under Certificates."
+                            )
+                            .into_dynamic(),
+                        );
+                    }
+                };
+
+                Ok(chosen)
             })
         });
 

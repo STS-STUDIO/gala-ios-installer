@@ -279,19 +279,42 @@ async fn resolve_stikdebug_ipa() -> (String, String) {
     }
 }
 
+pub fn resolve_local_ipa_or_app(raw_path: &str, label: &str) -> Result<PathBuf, AppError> {
+    let p = PathBuf::from(raw_path.trim());
+    if p.is_file() {
+        return Ok(p);
+    }
+    if p.is_dir() {
+        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")) {
+            return Ok(p);
+        }
+        // Handle macOS Safari auto-unzipped Payload / Payload-2 folders containing *.app
+        let candidate_dirs = [p.join("Payload"), p.clone()];
+        for dir in candidate_dirs {
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                let apps: Vec<PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|ep| ep.is_dir() && ep.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")))
+                    .collect();
+                if apps.len() == 1 {
+                    return Ok(apps[0].clone());
+                }
+            }
+        }
+    }
+    Err(AppError::Filesystem(
+        format!("Selected local {label} not found or is not a valid .ipa/.app"),
+        p.to_string_lossy().to_string(),
+    ))
+}
+
 async fn prepare_gala_ipa(
     handle: &AppHandle,
     local_gala_ipa: Option<String>,
 ) -> Result<PathBuf, AppError> {
     if let Some(local_path) = local_gala_ipa.filter(|s| !s.trim().is_empty()) {
-        let p = PathBuf::from(local_path);
-        if p.is_file() {
-            return Ok(p);
-        }
-        return Err(AppError::Filesystem(
-            "Selected local Gala Client IPA not found".into(),
-            p.to_string_lossy().to_string(),
-        ));
+        return resolve_local_ipa_or_app(&local_path, "Gala Client IPA");
     }
 
     let release = resolve_gala_release().await;
@@ -338,14 +361,7 @@ async fn prepare_gala_helper_ipa(
     local_helper_ipa: Option<String>,
 ) -> Result<PathBuf, AppError> {
     if let Some(local_path) = local_helper_ipa.filter(|s| !s.trim().is_empty()) {
-        let p = PathBuf::from(local_path);
-        if p.is_file() {
-            return Ok(p);
-        }
-        return Err(AppError::Filesystem(
-            "Selected local Gala Helper IPA not found".into(),
-            p.to_string_lossy().to_string(),
-        ));
+        return resolve_local_ipa_or_app(&local_path, "Gala Helper IPA");
     }
 
     let release = resolve_gala_helper_release().await;

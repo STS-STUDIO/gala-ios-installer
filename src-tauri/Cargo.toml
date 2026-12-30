@@ -1,7 +1,7 @@
 # Modified by STS Studio - 2026
 [package]
 name = "gala-ios-installer"
-version = "2.0.0"
+version = "2.0.1"
 description = "Official desktop installer for Gala Client on iPhone and iPad by STS Studio"
 authors = ["STS Studio", "nab138"]
 license = "MIT"
@@ -29,6 +29,7 @@ tauri-plugin-dialog = "2"
 reqwest = "0.13.5"
 tokio = "1.54.1"
 tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
 chrono = "0.4"
 tracing-subscriber = "0.3.23"
 tracing = "0.1.44"

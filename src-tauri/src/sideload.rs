@@ -99,9 +99,18 @@ pub async fn sideload_operation(
 ) -> Result<(), AppError> {
     let op = Operation::new("sideload".to_string(), &window);
     op.start("install")?;
+    let resolved = op.fail_if_err(
+        "install",
+        crate::gala::resolve_local_ipa_or_app(&app_path, "IPA"),
+    )?;
     op.fail_if_err(
         "install",
-        sideload(device_state, sideloader_state, app_path).await,
+        sideload(
+            device_state,
+            sideloader_state,
+            resolved.to_string_lossy().to_string(),
+        )
+        .await,
     )?;
     op.complete("install")?;
     Ok(())
@@ -190,9 +199,24 @@ pub async fn install_sidestore_operation(
 
 pub fn http_client() -> Result<reqwest::Client, AppError> {
     reqwest::Client::builder()
-        .user_agent("Gala-iOS-Installer/1.0.0 (+https://galaclient.com)")
+        .user_agent("Gala-iOS-Installer/2.0.1 (+https://galaclient.com)")
         .build()
         .map_err(|e| AppError::Download(format!("Failed to build HTTP client: {e}")))
+}
+
+async fn is_valid_zip_file(path: &PathBuf) -> bool {
+    let Ok(meta) = tokio::fs::metadata(path).await else {
+        return false;
+    };
+    if meta.len() < 100_000 {
+        return false;
+    }
+    let Ok(mut file) = tokio::fs::File::open(path).await else {
+        return false;
+    };
+    let mut header = [0u8; 4];
+    use tokio::io::AsyncReadExt;
+    file.read_exact(&mut header).await.is_ok() && header == [0x50, 0x4B, 0x03, 0x04]
 }
 
 pub async fn download(url: impl AsRef<str>, dest: &PathBuf) -> Result<(), AppError> {
@@ -204,10 +228,7 @@ pub async fn download_cached(
     dest: &PathBuf,
     use_cache: bool,
 ) -> Result<(), AppError> {
-    if use_cache
-        && let Ok(meta) = tokio::fs::metadata(dest).await
-        && meta.len() > 100_000
-    {
+    if use_cache && is_valid_zip_file(dest).await {
         return Ok(());
     }
 
@@ -237,9 +258,9 @@ pub async fn download_cached(
         .await
         .map_err(|e| AppError::Download(e.to_string()))?;
 
-    if bytes.len() < 10_000 {
+    if bytes.len() < 10_000 || &bytes[..4] != b"PK\x03\x04" {
         return Err(AppError::Download(format!(
-            "Downloaded file from {} was unexpectedly small ({} bytes)",
+            "Downloaded file from {} was not a valid IPA archive ({} bytes)",
             url.as_ref(),
             bytes.len()
         )));

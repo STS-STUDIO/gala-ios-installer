@@ -13,6 +13,7 @@ import { useDialog } from "../DialogContext";
 import { useTranslation } from "react-i18next";
 import i18n, { sortedLanguages } from "../i18next";
 import { DeviceInfo } from "../Device";
+import { AvailableUpdate, checkForInstallerUpdate } from "../update";
 
 type SettingsProps = {
   ensureSelectedDevice: () => boolean;
@@ -20,6 +21,7 @@ type SettingsProps = {
   platform: string;
   shortcutLabel: (mac: string, windows: string, linux?: string) => string;
   checkKeyring: () => Promise<void>;
+  onUpdateFound?: (update: AvailableUpdate) => void;
 };
 
 const anisetteServers = [
@@ -34,6 +36,7 @@ export const Settings = ({
   platform,
   shortcutLabel,
   checkKeyring,
+  onUpdateFound,
 }: SettingsProps) => {
   const { t } = useTranslation();
   const [anisetteServer, setAnisetteServer] = useStore<string>(
@@ -170,6 +173,26 @@ export const Settings = ({
           }}
         >
           {t("settings.delete_stored_rppairing")}
+        </button>
+        <button
+          type="button"
+          onClick={async () => {
+            const toastId = toast.loading("Checking for updates...");
+            const upd = await checkForInstallerUpdate();
+            if (upd) {
+              onUpdateFound?.(upd);
+              toast.success(
+                `Gala iOS Installer v${upd.version} is available — click Update in the top bar.`,
+                { id: toastId },
+              );
+            } else {
+              toast.success("Gala iOS Installer is up to date.", {
+                id: toastId,
+              });
+            }
+          }}
+        >
+          Check for Updates
         </button>
         <button onClick={() => setLogsOpen(true)}>
           {t("settings.view_logs")}

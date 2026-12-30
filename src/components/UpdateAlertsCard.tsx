@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { useStore } from "../StoreContext";
 import { useTranslation } from "react-i18next";
+import { FiBell, FiCheck } from "react-icons/fi";
 
 type SubscribeResult = {
   ok: boolean;
@@ -11,7 +12,7 @@ type SubscribeResult = {
 };
 
 /**
- * Separate, strictly optional opt-in email subscription card for Gala Client iOS updates.
+ * Quiet, strictly optional opt-in email subscription strip for Gala Client iOS updates.
  * Completely independent from Apple ID sign-in (unchecked consent by default).
  */
 export const UpdateAlertsCard = () => {
@@ -26,14 +27,12 @@ export const UpdateAlertsCard = () => {
 
   if (subscribed) {
     return (
-      <div className="updates-card subscribed">
-        <div className="updates-card-row">
-          <div>
+      <div className="updates-strip">
+        <div className="updates-subscribed-row">
+          <span className="updates-strip-title">
+            <FiCheck size={14} className="readiness-icon-ok" />
             <strong>{t("gala.updates_subscribed_title")}</strong>
-            <p className="updates-card-desc">
-              {t("gala.updates_subscribed_desc")}
-            </p>
-          </div>
+          </span>
           <button
             type="button"
             className="ghost-chip"
@@ -79,14 +78,13 @@ export const UpdateAlertsCard = () => {
   };
 
   return (
-    <div className="updates-card">
-      <div className="updates-card-header">
-        <span className="pill-badge subtle">{t("gala.optional_badge")}</span>
-        <h3>{t("gala.updates_title")}</h3>
-        <p className="updates-card-desc">{t("gala.updates_desc")}</p>
-      </div>
-      <form className="updates-form" onSubmit={handleSubmit}>
-        <div className="updates-input-row">
+    <div className="updates-strip">
+      <div className="updates-strip-top">
+        <span className="updates-strip-title">
+          <FiBell size={13} />
+          <span>Release notifications (optional)</span>
+        </span>
+        <form className="updates-strip-form" onSubmit={handleSubmit}>
           <input
             type="email"
             placeholder={t("gala.updates_email_placeholder")}
@@ -96,22 +94,21 @@ export const UpdateAlertsCard = () => {
           />
           <button
             type="submit"
-            className="action-button primary"
             disabled={submitting || !consent || !email.trim()}
           >
             {submitting ? t("gala.updates_submitting") : t("gala.updates_cta")}
           </button>
-        </div>
-        <label className="updates-consent">
-          <input
-            type="checkbox"
-            checked={consent}
-            onChange={(e) => setConsent(e.target.checked)}
-            disabled={submitting}
-          />
-          <span>{t("gala.updates_consent_label")}</span>
-        </label>
-      </form>
+        </form>
+      </div>
+      <label className="updates-consent">
+        <input
+          type="checkbox"
+          checked={consent}
+          onChange={(e) => setConsent(e.target.checked)}
+          disabled={submitting}
+        />
+        <span>{t("gala.updates_consent_label")}</span>
+      </label>
     </div>
   );
 };

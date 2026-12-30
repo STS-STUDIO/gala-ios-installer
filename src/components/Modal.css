@@ -1,7 +1,7 @@
+/* Modified by STS Studio - 2026 */
 .modal-container {
   position: fixed;
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  background: rgba(6, 8, 12, 0.72);
   top: 0;
   left: 0;
   bottom: 0;
@@ -10,79 +10,83 @@
   align-items: center;
   justify-content: center;
   z-index: 1000;
+  padding: 20px;
 }
 
 .modal {
-  background: var(--glass-surface-alt);
-  border-radius: 24px;
-  border: 1px solid var(--glass-border);
-  box-shadow: 0 35px 65px rgba(0, 0, 0, 0.65);
-  padding: 2em;
-  max-width: 95vw;
-  max-height: 90vh;
+  background: var(--bg-modal);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-default);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  padding: 22px 24px;
+  max-width: 92vw;
+  max-height: 88vh;
   box-sizing: border-box;
   position: relative;
-  color: inherit;
+  color: var(--text-primary);
 }
 
 .modal-close {
-  font-size: 1.5rem;
+  font-size: 18px;
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 12px;
+  right: 12px;
   margin: 0;
-  width: 1.7rem;
-  height: 1.7rem;
-  text-align: center;
-  line-height: 1.7rem;
-  background-color: transparent !important;
-  box-shadow: none;
-  border: none;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  color: #fff;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+}
+
+.modal-close:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
 }
 
 .modal-circles {
   position: absolute;
-  bottom: 15px;
+  bottom: 14px;
   left: 0;
   right: 0;
   display: flex;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .modal-next {
   position: absolute;
-  bottom: 15px;
-  right: 15px;
+  bottom: 14px;
+  right: 16px;
 }
 
 .modal-prev {
   position: absolute;
-  bottom: 15px;
-  left: 15px;
+  bottom: 14px;
+  left: 16px;
 }
 
 .page-circle {
-  width: 0.5rem;
-  height: 0.5rem;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background-color: #fff6;
-  transition: all 0.2s;
+  background-color: rgba(255, 255, 255, 0.25);
+  transition: background-color 0.15s ease;
   align-self: center;
   position: relative;
 }
 
 .active-page {
-  background-color: #fffffff0;
+  background-color: var(--text-primary);
 }
 
 .modal-content {
   overflow-y: auto;
   overflow-x: hidden;
   max-width: 100%;
-  max-height: calc(85vh - 4em);
-  padding: 5px;
+  max-height: calc(85vh - 44px);
   box-sizing: border-box;
 }

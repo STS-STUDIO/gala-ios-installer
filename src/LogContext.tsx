@@ -1,3 +1,4 @@
+// Modified by STS Studio - 2026
 import React, {
   createContext,
   useContext,
@@ -36,9 +37,13 @@ export const LogProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!listenerAdded.current) {
       const setupLogger = async () => {
         listenerAdded.current = true;
-        unlistenRef.current = await listen<ExtendedLogRecord>("log-record", (event) => {
-          setLogs((prevLogs) => [...prevLogs, event.payload]);
-        });
+        try {
+          unlistenRef.current = await listen<ExtendedLogRecord>("log-record", (event) => {
+            setLogs((prevLogs) => [...prevLogs, event.payload]);
+          });
+        } catch {
+          // Non-Tauri browser preview environment
+        }
       };
 
       setupLogger();

@@ -1,3 +1,4 @@
+// Modified by STS Studio - 2026
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./Device.css";
 import { invoke } from "@tauri-apps/api/core";
@@ -6,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Modal } from "./components/Modal";
 import { useError } from "./ErrorContext";
 import { AppError } from "./errors";
+import { FiSmartphone } from "react-icons/fi";
 
 export type DeviceInfo = {
   name: string;
@@ -92,6 +94,9 @@ export const Device = ({
 
   const loadDevices = useCallback(async () => {
     if (listingDevices.current) return;
+    if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
     const promise = new Promise<number>(async (resolve, reject) => {
       listingDevices.current = true;
       try {
@@ -99,27 +104,25 @@ export const Device = ({
           Array<{ Ok: DeviceInfo } | { Err: AppError }>
         >("list_devices");
 
-        const devices: DeviceInfo[] = [];
+        const found: DeviceInfo[] = [];
         for (const result of results) {
           if ("Ok" in result) {
-            devices.push(result.Ok);
+            found.push(result.Ok);
           } else if ("Err" in result) {
             toast.error(err(t("device.unable_load_devices_prefix"), result.Err));
           }
         }
 
-        setDevices(devices);
+        setDevices(found);
         if (selectedDevice) {
-          const stillAvailable = devices.find(
-            (d) => d.id === selectedDevice.id,
-          );
+          const stillAvailable = found.find((d) => d.id === selectedDevice.id);
           if (!stillAvailable) {
             selectDevice(null);
           }
         }
-        if (devices.length > 0) {
+        if (found.length > 0) {
           const devicesWithPairing = await Promise.all(
-            devices.map(async (device) => {
+            found.map(async (device) => {
               const hasPairing = await invoke<boolean>("has_stored_rppairing", {
                 device,
               });
@@ -127,15 +130,13 @@ export const Device = ({
             }),
           )
             .catch(() => [])
-            .then((results) =>
-              results.filter((d): d is DeviceInfo => d !== null),
-            );
+            .then((res) => res.filter((d): d is DeviceInfo => d !== null));
           if (devicesWithPairing.length > 0) {
             selectDevice(devicesWithPairing[0]);
           }
         }
         listingDevices.current = false;
-        resolve(devices.length);
+        resolve(found.length);
       } catch (e) {
         setDevices([]);
         selectDevice(null);
@@ -155,6 +156,7 @@ export const Device = ({
       error: (e) => err(t("device.unable_load_devices_prefix"), e),
     });
   }, [setDevices, selectDevice, t]);
+
   useEffect(() => {
     loadDevices();
   }, [loadDevices]);
@@ -172,9 +174,10 @@ export const Device = ({
           pairingRequestId.current += 1;
           clearPairingModalTimer();
           setShowPairingModal(false);
-          invoke("cancel_pairing").catch(() => { });
+          invoke("cancel_pairing").catch(() => {});
           setWaitingToPair(null);
         }}
+        sizeFit
       >
         <div className="pairing-modal-content">
           <div className="spinner" />
@@ -183,8 +186,9 @@ export const Device = ({
               device: waitingToPair?.name ?? "Unknown Device",
             })}
           </h2>
-          <p>{t("device.pairing_in_progress_hint")}</p>
+          <p className="text-muted">{t("device.pairing_in_progress_hint")}</p>
           <button
+            type="button"
             onClick={async () => {
               pairingRequestId.current += 1;
               clearPairingModalTimer();
@@ -197,37 +201,41 @@ export const Device = ({
           </button>
         </div>
       </Modal>
-      <h2 style={{ marginTop: 0 }}>{t("device.title")}</h2>
-      <div className="credentials-container">
+
+      <div className="device-list">
         {devices.length === 0 && (
-          <div>{t("device.no_devices_found_period")}</div>
+          <div className="device-empty">
+            <FiSmartphone size={15} className="device-empty-icon" />
+            <span>{t("device.no_devices_found_period")}</span>
+          </div>
         )}
         {devices.map((device) => {
           const isActive = selectedDevice?.id === device.id;
           return (
             <button
               key={device.id}
-              className={"device-card card" + (isActive ? " active" : "")}
+              type="button"
+              className={"device-row" + (isActive ? " active" : "")}
               onClick={() => selectDevice(device)}
               disabled={waitingToPair !== null}
             >
-              <div className="device-meta">
+              <span
+                className={"device-dot" + (isActive ? " active" : "")}
+                aria-hidden="true"
+              />
+              <span className="device-meta">
                 <span className="device-name">{device.name}</span>
-                <span className="device-connection">
+                <span className="device-sub">
                   {device.connectionType}
+                  {device.version ? ` · iOS ${device.version}` : ""}
                 </span>
-              </div>
+              </span>
               {isActive && (
-                <span className="device-selected-pill">
-                  {t("device.selected")}
-                </span>
+                <span className="device-state-text">{t("device.selected")}</span>
               )}
             </button>
           );
         })}
-        <button disabled={waitingToPair !== null} onClick={loadDevices}>
-          {t("common.refresh")}
-        </button>
       </div>
     </>
   );

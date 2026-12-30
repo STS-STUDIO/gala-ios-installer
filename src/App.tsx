@@ -29,14 +29,31 @@ import { AppIds } from "./pages/AppIds";
 import { Settings } from "./pages/Settings";
 import { Pairing } from "./pages/Pairing";
 import { getVersion } from "@tauri-apps/api/app";
-import { checkForUpdates } from "./update";
+import {
+  AvailableUpdate,
+  applyInstallerUpdate,
+  checkForInstallerUpdate,
+} from "./update";
 import logo from "./assets/gala-logo.png";
-import { GlassCard } from "./components/GlassCard";
 import { UpdateAlertsCard } from "./components/UpdateAlertsCard";
 import { PostInstallGuide } from "./components/PostInstallGuide";
 import { CreditsModal } from "./components/CreditsModal";
 import { useTranslation } from "react-i18next";
 import { usePlatform } from "./PlatformContext";
+import {
+  FiBookOpen,
+  FiCheckCircle,
+  FiChevronRight,
+  FiDownload,
+  FiExternalLink,
+  FiFolder,
+  FiGrid,
+  FiInfo,
+  FiKey,
+  FiRefreshCw,
+  FiShield,
+  FiSliders,
+} from "react-icons/fi";
 
 type GalaReleaseInfo = {
   version: string;
@@ -75,17 +92,32 @@ function App() {
     useState<GalaReleaseInfo | null>(null);
   const [localGalaIpa, setLocalGalaIpa] = useState<string | null>(null);
   const [localHelperIpa, setLocalHelperIpa] = useState<string | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
+  const [showLocalPicker, setShowLocalPicker] = useState<boolean>(false);
+  const [showLegacy, setShowLegacy] = useState<boolean>(false);
   const [openModal, setOpenModal] = useState<
-    null | "certificates" | "appids" | "pairing" | "guide" | "credits"
+    | null
+    | "certificates"
+    | "appids"
+    | "pairing"
+    | "guide"
+    | "credits"
+    | "settings"
   >(null);
-  const [version, setVersion] = useState<string>("2.0.0");
+  const [version, setVersion] = useState<string>("2.0.1");
+  const [availableUpdate, setAvailableUpdate] =
+    useState<AvailableUpdate | null>(null);
+  const [updatingProgress, setUpdatingProgress] = useState<number | null>(null);
+  const [installingUpdate, setInstallingUpdate] = useState<boolean>(false);
 
   const refreshDevicesRef = useRef<(() => void) | null>(null);
   const [noKeyringAvailable, setNoKeyringAvailable] = useState<boolean>(false);
   const { platform } = usePlatform();
 
   const checkKeyring = useCallback(async () => {
+    if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
+      setNoKeyringAvailable(false);
+      return;
+    }
     try {
       const available = await invoke<boolean>("keyring_available");
       setNoKeyringAvailable(!available);
@@ -123,8 +155,34 @@ function App() {
     invoke<GalaReleaseInfo>("fetch_gala_helper_release_info")
       .then((info) => setHelperReleaseInfo(info))
       .catch(() => {});
-    checkForUpdates();
+    checkForInstallerUpdate()
+      .then((upd) => {
+        if (upd) setAvailableUpdate(upd);
+      })
+      .catch(() => {});
   }, [checkKeyring]);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!availableUpdate || installingUpdate) return;
+    setInstallingUpdate(true);
+    setUpdatingProgress(0);
+    try {
+      const outcome = await applyInstallerUpdate(availableUpdate, (pct) =>
+        setUpdatingProgress(pct),
+      );
+      if (outcome === "opened_url") {
+        toast.info(`Opened Gala iOS Installer v${availableUpdate.version} download.`);
+      }
+    } catch (e: any) {
+      toast.error(
+        `Auto-update failed: ${e?.message ?? e}. Opening download page...`,
+      );
+      await openUrl(availableUpdate.fallbackUrl).catch(() => {});
+    } finally {
+      setInstallingUpdate(false);
+      setUpdatingProgress(null);
+    }
+  }, [availableUpdate, installingUpdate]);
 
   useEffect(() => {
     if (selectedDevice) {
@@ -255,21 +313,21 @@ function App() {
     return () => window.removeEventListener("keydown", handler);
   }, [platform, ensureSelectedDevice, ensureLoggedIn]);
 
-  const step1Done = selectedDevice !== null;
-  const step2Done = loggedInAs !== null;
-  const step3Ready = step1Done && step2Done;
+  const isDeviceReady = selectedDevice !== null;
+  const isAccountReady = loggedInAs !== null;
+  const isAllReady = isDeviceReady && isAccountReady;
 
   const galaReleaseLabel = releaseInfo
     ? releaseInfo.version === "latest"
-      ? "Main Release"
+      ? "Main"
       : `v${releaseInfo.version}${releaseInfo.buildNumber ? ` (${releaseInfo.buildNumber})` : ""}`
-    : "Main Release";
+    : "v0.70.98";
 
   const helperReleaseLabel = helperReleaseInfo
     ? helperReleaseInfo.version === "latest"
-      ? "Gala Helper"
-      : `Helper v${helperReleaseInfo.version}`
-    : "Gala Helper v1.0.0";
+      ? "v1.0.0"
+      : `v${helperReleaseInfo.version}`
+    : "v1.0.0";
 
   const localIpaFilename = localGalaIpa
     ? localGalaIpa.split(/[\\/]/).pop()
@@ -278,243 +336,297 @@ function App() {
     ? localHelperIpa.split(/[\\/]/).pop()
     : null;
 
+  const pickLocalGala = async () => {
+    const picked = await openFileDialog({
+      multiple: false,
+      filters: [{ name: t("app.ipa_files"), extensions: ["ipa", "app"] }],
+    });
+    if (typeof picked === "string") {
+      setLocalGalaIpa(picked);
+      toast.success(`Selected ${picked.split(/[\\/]/).pop()}`);
+    }
+  };
+
+  const pickLocalHelper = async () => {
+    const picked = await openFileDialog({
+      multiple: false,
+      filters: [{ name: t("app.ipa_files"), extensions: ["ipa", "app"] }],
+    });
+    if (typeof picked === "string") {
+      setLocalHelperIpa(picked);
+      toast.success(`Selected ${picked.split(/[\\/]/).pop()}`);
+    }
+  };
+
   return (
-    <main className="workspace">
-      <header className="workspace-header">
-        <div className="header-left">
-          <div className="title-block">
-            <img src={logo} alt={t("app.logo_alt")} className="logo" />
-            <div>
-              <h1 className="title">Gala iOS Installer</h1>
-              <p className="subtitle">{t("subtitle")}</p>
-            </div>
+    <div className="app-shell">
+      {/* Left Native Utility Sidebar */}
+      <aside className="app-rail">
+        <div className="rail-brand">
+          <div className="rail-brand-left">
+            <img src={logo} alt={t("app.logo_alt")} className="rail-logo" />
+            <span className="rail-title">Gala iOS Installer</span>
           </div>
-          <span className="version-pill">v{version}</span>
+          <span className="rail-version">v{version}</span>
         </div>
-        <div className="header-actions">
+
+        <section className="rail-section">
+          <div className="rail-section-head">
+            <span className="rail-section-title">iPhone / iPad</span>
+            <button
+              type="button"
+              className="icon-btn"
+              title={`${t("app.refresh_devices")} (${shortcutLabel("⌘R", "Ctrl+R")})`}
+              aria-label={t("app.refresh_devices")}
+              onClick={() => refreshDevicesRef.current?.()}
+            >
+              <FiRefreshCw size={13} />
+            </button>
+          </div>
+          <Device
+            selectedDevice={selectedDevice}
+            setSelectedDevice={setSelectedDevice}
+            registerRefresh={(fn) => {
+              refreshDevicesRef.current = fn ?? null;
+            }}
+          />
+          {platform === "windows" && !selectedDevice && (
+            <p className="windows-tip">{t("gala.windows_driver_tip")}</p>
+          )}
+        </section>
+
+        <section className="rail-section">
+          <AppleID
+            loggedInAs={loggedInAs}
+            setLoggedInAs={setLoggedInAs}
+            noKeyringAvailable={noKeyringAvailable}
+          />
+        </section>
+
+        <nav className="rail-nav-group" aria-label="Installer tools">
           <button
-            className="toolbar-button accent-outline"
-            onClick={() => setOpenModal("guide")}
-          >
-            {t("gala.guide_button")}
-          </button>
-          <button
-            className="toolbar-button"
-            onClick={() => setOpenModal("credits")}
-          >
-            {t("gala.credits_button")}
-          </button>
-          <button
-            className="toolbar-button"
-            onClick={async () => {
-              try {
-                await openUrl("https://galaclient.com/ios");
-              } catch (error) {
-                console.error("Failed to open Gala iOS page", error);
-                toast.error(t("app.open_github_failed"));
-              }
+            type="button"
+            className="rail-nav-item"
+            onClick={() => {
+              if (!ensureSelectedDevice()) return;
+              setOpenModal("pairing");
             }}
           >
-            {t("gala.website_button")}
+            <span className="rail-nav-label">
+              <FiKey size={14} />
+              {t("app.manage_pairing_file")}
+            </span>
+            <span className="rail-nav-shortcut" aria-hidden="true">
+              {shortcutLabel("⌘P", "Ctrl+P")}
+            </span>
           </button>
-        </div>
-      </header>
+          <button
+            type="button"
+            className="rail-nav-item"
+            onClick={() => {
+              if (!ensureLoggedIn()) return;
+              setOpenModal("certificates");
+            }}
+          >
+            <span className="rail-nav-label">
+              <FiShield size={14} />
+              {t("app.certificates")}
+            </span>
+            <span className="rail-nav-shortcut" aria-hidden="true">
+              {shortcutLabel("⌘⇧C", "Ctrl+Shift+C")}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="rail-nav-item"
+            onClick={() => {
+              if (!ensureLoggedIn()) return;
+              setOpenModal("appids");
+            }}
+          >
+            <span className="rail-nav-label">
+              <FiGrid size={14} />
+              {t("app.app_ids")}
+            </span>
+            <span className="rail-nav-shortcut" aria-hidden="true">
+              {shortcutLabel("⌘⇧A", "Ctrl+Shift+A")}
+            </span>
+          </button>
 
-      <div className="stepper-bar">
-        <div className={"step-pill" + (step1Done ? " done" : " current")}>
-          <span className="step-dot">{step1Done ? "✓" : "1"}</span>
-          <span>{t("gala.step1_label")}</span>
-        </div>
-        <div className="step-connector" />
-        <div
-          className={
-            "step-pill" +
-            (step2Done ? " done" : step1Done ? " current" : "")
-          }
-        >
-          <span className="step-dot">{step2Done ? "✓" : "2"}</span>
-          <span>{t("gala.step2_label")}</span>
-        </div>
-        <div className="step-connector" />
-        <div className={"step-pill" + (step3Ready ? " current" : "")}>
-          <span className="step-dot">3</span>
-          <span>{t("gala.step3_label")}</span>
-        </div>
-      </div>
+          <div className="rail-divider" />
 
-      <div className="workspace-body">
-        <aside className="workspace-sidebar">
-          <section className="workspace-section">
-            <div className="section-header">
-              <p className="section-label">{t("app.section_account")}</p>
-            </div>
-            <GlassCard className="panel">
-              <AppleID
-                loggedInAs={loggedInAs}
-                setLoggedInAs={setLoggedInAs}
-                noKeyringAvailable={noKeyringAvailable}
-              />
-            </GlassCard>
-          </section>
+          <button
+            type="button"
+            className="rail-nav-item"
+            onClick={() => setOpenModal("guide")}
+          >
+            <span className="rail-nav-label">
+              <FiBookOpen size={14} />
+              {t("gala.guide_button")}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="rail-nav-item"
+            onClick={() => setOpenModal("settings")}
+          >
+            <span className="rail-nav-label">
+              <FiSliders size={14} />
+              {t("app.settings")}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="rail-nav-item"
+            onClick={() => setOpenModal("credits")}
+          >
+            <span className="rail-nav-label">
+              <FiInfo size={14} />
+              {t("gala.credits_button")}
+            </span>
+          </button>
+        </nav>
+      </aside>
 
-          <section className="workspace-section">
-            <p className="section-label">{t("app.section_management")}</p>
-            <div className="workspace-list">
-              <button
-                className="workspace-list-item"
-                onClick={() => {
-                  if (!ensureSelectedDevice()) return;
-                  setOpenModal("pairing");
-                }}
-              >
-                {t("app.manage_pairing_file")}{" "}
-                <span aria-hidden="true">{shortcutLabel("⌘P", "Ctrl+P")}</span>
-              </button>
-              <button
-                className="workspace-list-item"
-                onClick={() => {
-                  refreshDevicesRef.current?.();
-                }}
-              >
-                {t("app.refresh_devices")}{" "}
-                <span aria-hidden="true">{shortcutLabel("⌘R", "Ctrl+R")}</span>
-              </button>
-              <button
-                className="workspace-list-item"
-                onClick={() => {
-                  if (!ensureLoggedIn()) return;
-                  setOpenModal("certificates");
-                }}
-              >
-                {t("app.certificates")}{" "}
-                <span aria-hidden="true">
-                  {shortcutLabel("⌘⇧C", "Ctrl+Shift+C")}
-                </span>
-              </button>
-              <button
-                className="workspace-list-item"
-                onClick={() => {
-                  if (!ensureLoggedIn()) return;
-                  setOpenModal("appids");
-                }}
-              >
-                {t("app.app_ids")}{" "}
-                <span aria-hidden="true">
-                  {shortcutLabel("⌘⇧A", "Ctrl+Shift+A")}
-                </span>
-              </button>
-            </div>
-          </section>
-        </aside>
-
-        <section className="workspace-content">
-          <section className="workspace-section">
-            <div className="section-header">
-              <p className="section-label">{t("app.devices")}</p>
-              <span className="section-hint">
-                {selectedDevice
-                  ? t("app.active_device", {
-                      name: `${selectedDevice.name} (iOS ${selectedDevice.version})`,
-                    })
-                  : t("app.select_device")}
+      {/* Right Focused Install Workspace */}
+      <main className="app-main">
+        <header className="main-topbar">
+          <div className="topbar-status">
+            <span
+              className={
+                "status-dot " +
+                (isAllReady ? "ready" : isDeviceReady ? "pending" : "")
+              }
+            />
+            {isAllReady ? (
+              <span>
+                Ready to install on <strong>{selectedDevice?.name}</strong>
               </span>
-            </div>
-            <GlassCard className="panel">
-              <Device
-                selectedDevice={selectedDevice}
-                setSelectedDevice={setSelectedDevice}
-                registerRefresh={(fn) => {
-                  refreshDevicesRef.current = fn ?? null;
-                }}
-              />
-              {platform === "windows" && !selectedDevice && (
-                <p className="windows-tip">{t("gala.windows_driver_tip")}</p>
-              )}
-              {selectedDevice && (
-                <div className="device-status-row">
-                  {checkingStatus ? (
-                    <span className="status-chip muted">
-                      {t("gala.status_checking")}
-                    </span>
-                  ) : (
-                    deviceStatus && (
-                      <>
-                        <span
-                          className={
-                            "status-chip " +
-                            (deviceStatus.galaHelperInstalled ? "ok" : "muted")
-                          }
-                        >
-                          Gala Helper:{" "}
-                          {deviceStatus.galaHelperInstalled
-                            ? t("gala.status_installed")
-                            : t("gala.status_not_installed")}
-                        </span>
-                        <span
-                          className={
-                            "status-chip " +
-                            (deviceStatus.galaInstalled ? "ok" : "muted")
-                          }
-                        >
-                          Gala Client:{" "}
-                          {deviceStatus.galaInstalled
-                            ? t("gala.status_installed")
-                            : t("gala.status_not_installed")}
-                        </span>
-                        {deviceStatus.stikdebugInstalled && (
-                          <span className="status-chip ok">
-                            StikDebug: {t("gala.status_installed")}
-                          </span>
-                        )}
-                        {deviceStatus.sidestoreInstalled && (
-                          <span className="status-chip ok">
-                            SideStore: {t("gala.status_installed")}
-                          </span>
-                        )}
-                      </>
-                    )
-                  )}
-                </div>
-              )}
-            </GlassCard>
-          </section>
-
-          <section className="workspace-section">
-            <div className="section-header">
-              <p className="section-label">{t("app.installers")}</p>
-              <span className="section-hint">
-                {t("gala.hero_release_badge", { version: galaReleaseLabel })}
+            ) : isDeviceReady ? (
+              <span>
+                <strong>{selectedDevice?.name}</strong> connected. Sign in with
+                Apple ID on the left.
               </span>
-            </div>
+            ) : (
+              <span>Connect your iPhone or iPad via USB and tap Trust</span>
+            )}
+          </div>
 
-            <GlassCard className="panel hero-install-card">
-              <div className="hero-top-row">
-                <span className="pill-badge primary">
-                  {t("gala.hero_badge")}
+          <div className="topbar-actions">
+            {availableUpdate && (
+              <button
+                type="button"
+                className="topbar-update-btn"
+                disabled={installingUpdate}
+                onClick={handleInstallUpdate}
+                title={availableUpdate.notes ?? undefined}
+              >
+                <FiDownload size={12} />
+                <span>
+                  {installingUpdate
+                    ? updatingProgress !== null
+                      ? `Updating ${updatingProgress}%`
+                      : "Updating..."
+                    : availableUpdate.nativeUpdate
+                      ? `Update to v${availableUpdate.version}`
+                      : `Download v${availableUpdate.version}`}
                 </span>
-                <span className="pill-badge subtle">
-                  {helperReleaseLabel} + {galaReleaseLabel}
-                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="topbar-link"
+              onClick={async () => {
+                try {
+                  await openUrl("https://galaclient.com/ios");
+                } catch (error) {
+                  console.error("Failed to open Gala iOS page", error);
+                  toast.error(t("app.open_github_failed"));
+                }
+              }}
+            >
+              <span>galaclient.com/ios</span>
+              <FiExternalLink size={12} />
+            </button>
+          </div>
+        </header>
+
+        <div className="main-scroll">
+          <div className="main-inner">
+            {/* Primary Install Section */}
+            <section className="install-hero">
+              <div className="install-heading-group">
+                <h1 className="install-title">{t("gala.hero_title")}</h1>
+                <p className="install-desc">{t("gala.hero_desc")}</p>
               </div>
-              <h2 className="hero-title">{t("gala.hero_title")}</h2>
-              <p className="hero-desc">{t("gala.hero_desc")}</p>
+
+              {/* Live 3-Column Package & Device Status Strip */}
+              <div className="readiness-strip">
+                <div className="readiness-cell">
+                  <span className="readiness-label">Gala Helper</span>
+                  <span className="readiness-value">
+                    {deviceStatus?.galaHelperInstalled ? (
+                      <FiCheckCircle size={13} className="readiness-icon-ok" />
+                    ) : (
+                      <span className="readiness-dot" aria-hidden="true" />
+                    )}
+                    {helperReleaseLabel}
+                  </span>
+                  <span className="readiness-sub">
+                    {checkingStatus
+                      ? "Checking device..."
+                      : deviceStatus?.galaHelperInstalled
+                        ? "Installed on device"
+                        : "JIT & wireless refresh"}
+                  </span>
+                </div>
+
+                <div className="readiness-cell">
+                  <span className="readiness-label">Gala Client</span>
+                  <span className="readiness-value">
+                    {deviceStatus?.galaInstalled ? (
+                      <FiCheckCircle size={13} className="readiness-icon-ok" />
+                    ) : (
+                      <span className="readiness-dot" aria-hidden="true" />
+                    )}
+                    {galaReleaseLabel}
+                  </span>
+                  <span className="readiness-sub">
+                    {checkingStatus
+                      ? "Checking device..."
+                      : deviceStatus?.galaInstalled
+                        ? "Installed on device"
+                        : "Java 1.8.9 to 26.2"}
+                  </span>
+                </div>
+
+                <div className="readiness-cell">
+                  <span className="readiness-label">Apple ID Slots</span>
+                  <span className="readiness-value">
+                    {isAccountReady ? (
+                      <FiCheckCircle size={13} className="readiness-icon-ok" />
+                    ) : (
+                      <span className="readiness-dot" aria-hidden="true" />
+                    )}
+                    Uses 2 of 3
+                  </span>
+                  <span className="readiness-sub">
+                    {isAccountReady
+                      ? "1 free slot spare"
+                      : "Sign in to sign apps"}
+                  </span>
+                </div>
+              </div>
 
               {(localHelperFilename || localIpaFilename) && (
-                <div className="local-ipa-banner">
+                <div className="local-ipa-bar">
                   <span>
+                    Using local file:{" "}
                     {localHelperFilename && (
-                      <>
-                        {t("gala.local_helper_override_label")}{" "}
-                        <strong>{localHelperFilename}</strong>
-                        {localIpaFilename ? " · " : ""}
-                      </>
+                      <strong>{localHelperFilename}</strong>
                     )}
-                    {localIpaFilename && (
-                      <>
-                        {t("gala.local_override_label")}{" "}
-                        <strong>{localIpaFilename}</strong>
-                      </>
-                    )}
+                    {localHelperFilename && localIpaFilename ? " + " : ""}
+                    {localIpaFilename && <strong>{localIpaFilename}</strong>}
                   </span>
                   <button
                     type="button"
@@ -529,10 +641,10 @@ function App() {
                 </div>
               )}
 
-              <div className="hero-cta-row">
+              <div className="primary-action-row">
                 <button
                   type="button"
-                  className="hero-primary-btn"
+                  className="btn-primary-install"
                   onClick={() => {
                     if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
                     startOperation(
@@ -549,54 +661,52 @@ function App() {
                       });
                   }}
                 >
-                  {t("gala.hero_cta")}
+                  <FiDownload size={15} />
+                  <span>{t("gala.hero_cta")}</span>
                 </button>
+
                 <button
                   type="button"
-                  className="hero-secondary-btn"
-                  onClick={async () => {
-                    const picked = await openFileDialog({
-                      multiple: false,
-                      filters: [
-                        { name: t("app.ipa_files"), extensions: ["ipa"] },
-                      ],
-                    });
-                    if (typeof picked === "string") {
-                      setLocalGalaIpa(picked);
-                      toast.success(
-                        `Selected local Gala Client IPA: ${picked.split(/[\\/]/).pop()}`,
-                      );
-                    }
-                  }}
+                  className={
+                    "btn-subtle" + (showLocalPicker ? " active" : "")
+                  }
+                  onClick={() => setShowLocalPicker((v) => !v)}
                 >
-                  {t("gala.pick_local_gala_ipa")}
-                </button>
-                <button
-                  type="button"
-                  className="hero-secondary-btn"
-                  onClick={async () => {
-                    const picked = await openFileDialog({
-                      multiple: false,
-                      filters: [
-                        { name: t("app.ipa_files"), extensions: ["ipa"] },
-                      ],
-                    });
-                    if (typeof picked === "string") {
-                      setLocalHelperIpa(picked);
-                      toast.success(
-                        `Selected local Gala Helper IPA: ${picked.split(/[\\/]/).pop()}`,
-                      );
-                    }
-                  }}
-                >
-                  {t("gala.pick_local_helper_ipa")}
+                  <FiFolder size={14} />
+                  <span>Local .ipa</span>
                 </button>
               </div>
 
-              <div className="quick-cards-grid">
+              {showLocalPicker && (
+                <div className="local-ipa-tray">
+                  <span className="local-ipa-tray-label">
+                    Override online downloads with local IPA files:
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-compact"
+                    onClick={pickLocalGala}
+                  >
+                    {t("gala.pick_local_gala_ipa")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-compact"
+                    onClick={pickLocalHelper}
+                  >
+                    {t("gala.pick_local_helper_ipa")}
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Flat Secondary Install Options */}
+            <section className="action-list-block">
+              <span className="block-heading">Individual installs</span>
+              <div className="action-list">
                 <button
                   type="button"
-                  className="quick-card"
+                  className="action-list-row"
                   onClick={() => {
                     if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
                     startOperation(
@@ -608,13 +718,22 @@ function App() {
                       .catch((e) => console.error(e?.message ?? e));
                   }}
                 >
-                  <strong>{t("gala.helper_only_title")}</strong>
-                  <span>{t("gala.helper_only_desc")}</span>
+                  <span className="action-list-meta">
+                    <span className="action-list-title">
+                      {t("gala.helper_only_title")}
+                    </span>
+                    <span className="action-list-desc">
+                      {t("gala.helper_only_desc")}
+                    </span>
+                  </span>
+                  <span className="action-list-cta">
+                    Install <FiChevronRight size={14} />
+                  </span>
                 </button>
 
                 <button
                   type="button"
-                  className="quick-card"
+                  className="action-list-row"
                   onClick={() => {
                     if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
                     startOperation(
@@ -626,19 +745,28 @@ function App() {
                       .catch((e) => console.error(e?.message ?? e));
                   }}
                 >
-                  <strong>{t("gala.gala_only_title")}</strong>
-                  <span>{t("gala.gala_only_desc")}</span>
+                  <span className="action-list-meta">
+                    <span className="action-list-title">
+                      {t("gala.gala_only_title")}
+                    </span>
+                    <span className="action-list-desc">
+                      {t("gala.gala_only_desc")}
+                    </span>
+                  </span>
+                  <span className="action-list-cta">
+                    Install <FiChevronRight size={14} />
+                  </span>
                 </button>
 
                 <button
                   type="button"
-                  className="quick-card"
+                  className="action-list-row"
                   onClick={async () => {
                     if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
                     const path = await openFileDialog({
                       multiple: false,
                       filters: [
-                        { name: t("app.ipa_files"), extensions: ["ipa"] },
+                        { name: t("app.ipa_files"), extensions: ["ipa", "app"] },
                       ],
                     });
                     if (!path) return;
@@ -649,43 +777,42 @@ function App() {
                     ).catch((e) => console.error(e?.message ?? e));
                   }}
                 >
-                  <strong>{t("gala.custom_ipa_title")}</strong>
-                  <span>{t("gala.custom_ipa_desc")}</span>
+                  <span className="action-list-meta">
+                    <span className="action-list-title">
+                      {t("gala.custom_ipa_title")}
+                    </span>
+                    <span className="action-list-desc">
+                      {t("gala.custom_ipa_desc")}
+                    </span>
+                  </span>
+                  <span className="action-list-cta">
+                    Browse <FiChevronRight size={14} />
+                  </span>
                 </button>
               </div>
-            </GlassCard>
-          </section>
+            </section>
 
-          <section className="workspace-section">
-            <GlassCard className="panel">
-              <UpdateAlertsCard />
-            </GlassCard>
-          </section>
+            {/* Collapsible Legacy Sideloaders (SideStore / StikDebug) */}
+            <section className="action-list-block">
+              <button
+                type="button"
+                className="disclosure-trigger"
+                aria-expanded={showLegacy}
+                onClick={() => setShowLegacy((v) => !v)}
+              >
+                <span>Legacy sideloaders (SideStore &amp; StikDebug)</span>
+                <FiChevronRight
+                  size={14}
+                  className={"disclosure-chevron" + (showLegacy ? " open" : "")}
+                />
+              </button>
 
-          <section className="workspace-section">
-            <button
-              type="button"
-              className="advanced-toggle-btn"
-              onClick={() => setShowAdvanced((v) => !v)}
-            >
-              <span>
-                {showAdvanced
-                  ? t("gala.advanced_toggle_hide")
-                  : t("gala.advanced_toggle_show")}
-              </span>
-              <span>{showAdvanced ? "▲" : "▼"}</span>
-            </button>
-
-            {showAdvanced && (
-              <div className="advanced-drawer">
-                <GlassCard className="panel">
-                  <p className="section-label" style={{ marginBottom: "0.75rem" }}>
-                    {t("gala.advanced_legacy_label")}
-                  </p>
-                  <div className="quick-cards-grid" style={{ marginBottom: "0.85rem" }}>
+              {showLegacy && (
+                <div className="legacy-drawer">
+                  <div className="action-list">
                     <button
                       type="button"
-                      className="quick-card"
+                      className="action-list-row"
                       onClick={() => {
                         if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
                         startOperation(
@@ -697,13 +824,22 @@ function App() {
                           .catch((e) => console.error(e?.message ?? e));
                       }}
                     >
-                      <strong>{t("gala.legacy_full_title")}</strong>
-                      <span>{t("gala.legacy_full_desc")}</span>
+                      <span className="action-list-meta">
+                        <span className="action-list-title">
+                          {t("gala.legacy_full_title")}
+                        </span>
+                        <span className="action-list-desc">
+                          {t("gala.legacy_full_desc")}
+                        </span>
+                      </span>
+                      <span className="action-list-cta">
+                        Install <FiChevronRight size={14} />
+                      </span>
                     </button>
 
                     <button
                       type="button"
-                      className="quick-card"
+                      className="action-list-row"
                       onClick={() => {
                         if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
                         startOperation(
@@ -715,13 +851,22 @@ function App() {
                           .catch((e) => console.error(e?.message ?? e));
                       }}
                     >
-                      <strong>{t("gala.quick_setup_title")}</strong>
-                      <span>{t("gala.quick_setup_desc")}</span>
+                      <span className="action-list-meta">
+                        <span className="action-list-title">
+                          {t("gala.quick_setup_title")}
+                        </span>
+                        <span className="action-list-desc">
+                          {t("gala.quick_setup_desc")}
+                        </span>
+                      </span>
+                      <span className="action-list-cta">
+                        Install <FiChevronRight size={14} />
+                      </span>
                     </button>
 
                     <button
                       type="button"
-                      className="quick-card"
+                      className="action-list-row"
                       onClick={() => {
                         if (!ensureSelectedDevice() || !ensureLoggedIn()) return;
                         startOperation(
@@ -731,16 +876,24 @@ function App() {
                         ).catch((e) => console.error(e?.message ?? e));
                       }}
                     >
-                      <strong>{t("gala.stikdebug_only_title")}</strong>
-                      <span>{t("gala.stikdebug_only_desc")}</span>
+                      <span className="action-list-meta">
+                        <span className="action-list-title">
+                          {t("gala.stikdebug_only_title")}
+                        </span>
+                        <span className="action-list-desc">
+                          {t("gala.stikdebug_only_desc")}
+                        </span>
+                      </span>
+                      <span className="action-list-cta">
+                        Install <FiChevronRight size={14} />
+                      </span>
                     </button>
                   </div>
 
-                  <p className="section-label" style={{ marginBottom: "0.75rem" }}>
-                    {t("gala.advanced_sidestore_label")}
-                  </p>
-                  <div className="action-row single-row">
+                  <div className="legacy-inline-buttons">
                     <button
+                      type="button"
+                      className="btn-compact"
                       onClick={() => {
                         if (!ensureLoggedIn() || !ensureSelectedDevice()) return;
                         startOperation(
@@ -753,6 +906,8 @@ function App() {
                       {t("app.sidestore_stable")}
                     </button>
                     <button
+                      type="button"
+                      className="btn-compact"
                       onClick={() => {
                         if (!ensureLoggedIn() || !ensureSelectedDevice()) return;
                         startOperation(
@@ -765,6 +920,8 @@ function App() {
                       {t("app.sidestore_nightly")}
                     </button>
                     <button
+                      type="button"
+                      className="btn-compact"
                       onClick={() => {
                         if (!ensureLoggedIn() || !ensureSelectedDevice()) return;
                         startOperation(
@@ -777,29 +934,22 @@ function App() {
                       {t("app.livecontainer_sidestore_stable")}
                     </button>
                   </div>
-                </GlassCard>
+                </div>
+              )}
+            </section>
 
-                <GlassCard className="panel settings-panel">
-                  <Settings
-                    ensureSelectedDevice={ensureSelectedDevice}
-                    setSelectedDevice={setSelectedDevice}
-                    platform={platform}
-                    shortcutLabel={shortcutLabel}
-                    checkKeyring={checkKeyring}
-                  />
-                </GlassCard>
-              </div>
-            )}
-          </section>
+            {/* Quiet Optional Update Notifications Strip */}
+            <UpdateAlertsCard />
+          </div>
+        </div>
+      </main>
 
-          {operationState && (
-            <OperationView
-              operationState={operationState}
-              closeMenu={() => setOperationState(null)}
-            />
-          )}
-        </section>
-      </div>
+      {operationState && (
+        <OperationView
+          operationState={operationState}
+          closeMenu={() => setOperationState(null)}
+        />
+      )}
 
       <Modal
         isOpen={openModal === "certificates"}
@@ -813,13 +963,38 @@ function App() {
       <Modal isOpen={openModal === "pairing"} close={() => setOpenModal(null)}>
         <Pairing />
       </Modal>
-      <Modal isOpen={openModal === "guide"} close={() => setOpenModal(null)}>
+      <Modal
+        isOpen={openModal === "guide"}
+        close={() => setOpenModal(null)}
+        sizeFit
+      >
         <PostInstallGuide />
       </Modal>
-      <Modal isOpen={openModal === "credits"} close={() => setOpenModal(null)}>
+      <Modal
+        isOpen={openModal === "settings"}
+        close={() => setOpenModal(null)}
+        sizeFit
+      >
+        <div className="settings-modal-shell">
+          <h2>{t("app.settings")}</h2>
+          <Settings
+            ensureSelectedDevice={ensureSelectedDevice}
+            setSelectedDevice={setSelectedDevice}
+            platform={platform}
+            shortcutLabel={shortcutLabel}
+            checkKeyring={checkKeyring}
+            onUpdateFound={(upd) => setAvailableUpdate(upd)}
+          />
+        </div>
+      </Modal>
+      <Modal
+        isOpen={openModal === "credits"}
+        close={() => setOpenModal(null)}
+        sizeFit
+      >
         <CreditsModal version={version} />
       </Modal>
-    </main>
+    </div>
   );
 }
 

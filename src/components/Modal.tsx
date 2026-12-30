@@ -1,4 +1,6 @@
+// Modified by STS Studio - 2026
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import "./Modal.css";
 
 export const Modal = ({
@@ -34,34 +36,40 @@ export const Modal = ({
     };
   }, [isOpen, close]);
 
-  return (
-    <>
-      {isOpen && (
-        <div
-          className={`modal-container`}
-          style={
-            zIndex
-              ? {
-                  zIndex: zIndex.toString(),
-                }
-              : {}
-          }
-        >
-          <div className={`modal${sizeFit ? " size-fit" : ""}`}>
-            {!hideClose && close && (
-              <button
-                className="modal-close"
-                onClick={() => {
-                  close();
-                }}
-              >
-                &#x2715;
-              </button>
-            )}
-            <div className="modal-content">{children}</div>
-          </div>
-        </div>
-      )}
-    </>
+  if (!isOpen) {
+    return null;
+  }
+
+  const content = (
+    <div
+      className="modal-container"
+      style={
+        zIndex
+          ? {
+              zIndex,
+            }
+          : undefined
+      }
+    >
+      <div className={`modal${sizeFit ? " size-fit" : ""}`}>
+        {!hideClose && close && (
+          <button
+            type="button"
+            className="modal-close"
+            onClick={() => {
+              close();
+            }}
+          >
+            &#x2715;
+          </button>
+        )}
+        <div className="modal-content">{children}</div>
+      </div>
+    </div>
   );
+
+  if (typeof document !== "undefined" && document.body) {
+    return createPortal(content, document.body);
+  }
+  return content;
 };

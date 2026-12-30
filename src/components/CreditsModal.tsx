@@ -18,7 +18,7 @@ export const CreditsModal = ({ version }: { version: string }) => {
         <div className="credit-row">
           <div>
             <strong>iloader (Upstream Foundation)</strong>
-            <span>MIT License — nab138</span>
+            <span>MIT License · nab138</span>
           </div>
           <button
             type="button"
@@ -31,7 +31,7 @@ export const CreditsModal = ({ version }: { version: string }) => {
         <div className="credit-row">
           <div>
             <strong>isideload &amp; idevice</strong>
-            <span>MIT License — nab138 &amp; jkcoxson</span>
+            <span>MIT License · nab138 &amp; jkcoxson</span>
           </div>
           <button
             type="button"
@@ -44,7 +44,7 @@ export const CreditsModal = ({ version }: { version: string }) => {
         <div className="credit-row">
           <div>
             <strong>SideStore</strong>
-            <span>AGPL-3.0 — Official GitHub Releases</span>
+            <span>AGPL-3.0 · Official GitHub Releases</span>
           </div>
           <button
             type="button"
@@ -57,7 +57,7 @@ export const CreditsModal = ({ version }: { version: string }) => {
         <div className="credit-row">
           <div>
             <strong>StikDebug</strong>
-            <span>AGPL-3.0 — Official GitHub Releases</span>
+            <span>AGPL-3.0 · Official GitHub Releases</span>
           </div>
           <button
             type="button"
@@ -70,7 +70,7 @@ export const CreditsModal = ({ version }: { version: string }) => {
         <div className="credit-row">
           <div>
             <strong>Gala Helper for iOS</strong>
-            <span>GNU AGPL-3.0 — STS Studio (1-Tap TXM JIT &amp; Wireless Refresh)</span>
+            <span>GNU AGPL-3.0 · STS Studio (TXM JIT &amp; Wireless Refresh)</span>
           </div>
           <button
             type="button"
@@ -83,7 +83,7 @@ export const CreditsModal = ({ version }: { version: string }) => {
         <div className="credit-row">
           <div>
             <strong>Gala Client for iOS</strong>
-            <span>GNU GPL-3.0 — STS Studio Official iOS Hub</span>
+            <span>GNU GPL-3.0 · STS Studio Official iOS Hub</span>
           </div>
           <button
             type="button"

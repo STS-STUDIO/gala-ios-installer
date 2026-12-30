@@ -1785,8 +1785,10 @@ dependencies = [
 
 [[package]]
 name = "gala-ios-installer"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
  "chrono",
  "futures",
  "idevice",

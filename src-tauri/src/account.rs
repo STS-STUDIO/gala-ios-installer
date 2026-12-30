@@ -18,7 +18,6 @@ use isideload::{
     },
     util::callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox},
 };
-use keyring::Entry;
 use rootcause::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -30,7 +29,10 @@ use tracing::debug;
 
 use crate::{
     error::AppError,
-    secure_storage::create_sideloading_storage,
+    secure_storage::{
+        create_sideloading_storage, delete_apple_credential, load_apple_credential,
+        save_apple_credential,
+    },
     sideload::{SideloaderGuard, SideloaderMutex},
 };
 
@@ -49,17 +51,7 @@ pub async fn login_new(
     *sideloader_guard = Some(account);
 
     if save_credentials {
-        let pass_entry = Entry::new("gala-ios-installer", &email).map_err(|e| {
-            AppError::KeyringWithMessage(
-                "Failed to create entry for credentials".into(),
-                e.to_string(),
-            )
-        })?;
-        if pass_entry.get_password().ok().as_deref() != Some(password.as_str()) {
-            pass_entry.set_password(&password).map_err(|e| {
-                AppError::KeyringWithMessage("Failed to save credentials".into(), e.to_string())
-            })?;
-        }
+        save_apple_credential(&handle, &email, &password)?;
         let store = handle
             .store("data.json")
             .map_err(|e| AppError::Misc(format!("Failed to get store: {:?}", e)))?;
@@ -86,15 +78,7 @@ pub async fn login_stored(
     anisette_server: String,
     sideloader_state: State<'_, SideloaderMutex>,
 ) -> Result<(), AppError> {
-    let pass_entry = Entry::new("gala-ios-installer", &email).map_err(|e| {
-        AppError::KeyringWithMessage(
-            "Failed to create keyring entry for credentials".to_string(),
-            e.to_string(),
-        )
-    })?;
-    let password = pass_entry.get_password().map_err(|e| {
-        AppError::KeyringWithMessage("Failed to get credentials".to_string(), e.to_string())
-    })?;
+    let password = load_apple_credential(&handle, &email)?;
     let account = login(&handle, window, &email, &password, anisette_server).await?;
     let mut sideloader_guard = sideloader_state.lock().unwrap();
     *sideloader_guard = Some(account);
@@ -115,15 +99,7 @@ pub fn delete_account(handle: AppHandle, email: String) -> Result<(), AppError> 
         .unwrap_or_else(std::vec::Vec::new);
     existing_ids.retain(|v| v.as_str().is_none_or(|s| s != email));
     store.set("ids", Value::Array(existing_ids));
-    let pass_entry = Entry::new("gala-ios-installer", &email).map_err(|e| {
-        AppError::KeyringWithMessage(
-            "Failed to create keyring entry for credentials".into(),
-            e.to_string(),
-        )
-    })?;
-    pass_entry.delete_credential().map_err(|e| {
-        AppError::KeyringWithMessage("Failed to delete credentials".into(), e.to_string())
-    })?;
+    delete_apple_credential(&handle, &email)?;
     Ok(())
 }
 

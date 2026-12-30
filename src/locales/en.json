@@ -138,7 +138,7 @@
     "new_login": "New Apple ID Login",
     "email_placeholder": "Apple ID email",
     "password_placeholder": "Password",
-    "save_credentials": "Save in system Keychain",
+    "save_credentials": "Remember Apple ID on this computer",
     "enter_email_password": "Please enter both email and password.",
     "valid_email": "Please enter a valid email address.",
     "login": "Sign In",

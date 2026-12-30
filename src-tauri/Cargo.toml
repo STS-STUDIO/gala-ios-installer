@@ -1,7 +1,7 @@
 # Modified by STS Studio - 2026
 [package]
 name = "gala-ios-installer"
-version = "2.0.1"
+version = "2.0.2"
 description = "Official desktop installer for Gala Client on iPhone and iPad by STS Studio"
 authors = ["STS Studio", "nab138"]
 license = "MIT"
@@ -42,3 +42,5 @@ rootcause = "0.13.0"
 thiserror = "2.0.21"
 strum = { version = "0.28.0", features = ["derive"] }
 uuid = { version = "1", features = ["v4"] }
+aes-gcm = "0.11.1"
+base64 = "0.22.1"

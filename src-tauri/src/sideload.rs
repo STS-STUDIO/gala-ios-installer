@@ -199,7 +199,7 @@ pub async fn install_sidestore_operation(
 
 pub fn http_client() -> Result<reqwest::Client, AppError> {
     reqwest::Client::builder()
-        .user_agent("Gala-iOS-Installer/2.0.1 (+https://galaclient.com)")
+        .user_agent("Gala-iOS-Installer/2.0.2 (+https://galaclient.com)")
         .build()
         .map_err(|e| AppError::Download(format!("Failed to build HTTP client: {e}")))
 }

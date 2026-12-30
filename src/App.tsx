@@ -103,7 +103,7 @@ function App() {
     | "credits"
     | "settings"
   >(null);
-  const [version, setVersion] = useState<string>("2.0.1");
+  const [version, setVersion] = useState<string>("2.0.2");
   const [availableUpdate, setAvailableUpdate] =
     useState<AvailableUpdate | null>(null);
   const [updatingProgress, setUpdatingProgress] = useState<number | null>(null);
